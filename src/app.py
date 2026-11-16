@@ -22,6 +22,7 @@ from .multichart import LAYOUTS, SYNC_OPTIONS, ChartPane, build_grid, chart_coun
 from .searchbox import SymbolSearch
 from .workers import run_task
 
+DRAW_ICON = 20  # tamaño de los iconos de la barra de dibujo
 REFRESH_OPTIONS = [("15 s", 15), ("30 s", 30), ("1 min", 60), ("5 min", 300), ("15 min", 900)]
 
 # botones rápidos de intervalo (texto corto, intervalo); el resto está en la lista desplegable
@@ -855,7 +856,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_drawbar(self):
         bar = QtWidgets.QToolBar("Dibujo")
         bar.setOrientation(QtCore.Qt.Vertical)
-        bar.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
+        bar.setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
+        bar.setIconSize(QtCore.QSize(DRAW_ICON, DRAW_ICON))
+        self._draw_icons = []  # (acción o botón, icono): se vuelven a pintar al cambiar de tema
         theme.style(bar, "QToolBar{background:#1e222d;border:1px solid #2a2e39;border-radius:4px;padding:2px;}"
                           "QToolButton{min-width:30px;min-height:26px;font-size:15px;border:none;padding:2px;}"
                           "QToolButton:checked{background:#2962ff;border-radius:4px;}"
@@ -866,15 +869,15 @@ class MainWindow(QtWidgets.QMainWindow):
         group = QtGui.QActionGroup(bar)
         group.setExclusive(True)
         self._tool_actions = {}
-        info = {k: (glyph, tip) for k, glyph, tip in TOOLS}
+        info = dict(TOOLS)
         for title, keys in TOOL_GROUPS:
             acts = []
             for key in keys:
-                glyph, tip = info[key]
+                tip = info[key]
                 name = tip.split(" (")[0].split(":")[0]  # «Línea horizontal (clic)» -> «Línea horizontal»
-                act = QtGui.QAction(f"{glyph}    {name}", bar)  # así se lee en el menú del grupo
-                act.setIconText(glyph)                          # y así en el botón
+                act = QtGui.QAction(name, bar)  # así se lee en el menú del grupo, junto a su icono
                 act.setToolTip(tip)
+                self._draw_icons.append((act, key))
                 act.setCheckable(True)
                 act.triggered.connect(lambda _c, k=key: self._on_tool(k))
                 group.addAction(act)
@@ -885,7 +888,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 continue
             btn = QtWidgets.QToolButton()
             btn.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
-            btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
+            btn.setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
+            btn.setIconSize(QtCore.QSize(DRAW_ICON, DRAW_ICON))
             menu = QtWidgets.QMenu(title, btn)
             for act in acts:
                 menu.addAction(act)
@@ -897,8 +901,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tool_actions["cursor"].setChecked(True)
         # imán: clic lo enciende/apaga; la flechita elige débil o fuerte
         self.magnet_btn = QtWidgets.QToolButton()
-        self.magnet_btn.setText("🧲")
         self.magnet_btn.setCheckable(True)
+        self.magnet_btn.setIconSize(QtCore.QSize(DRAW_ICON, DRAW_ICON))
+        self._draw_icons.append((self.magnet_btn, "magnet"))
         self.magnet_btn.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
         self.magnet_btn.clicked.connect(self._toggle_magnet)
         mmenu = QtWidgets.QMenu("Imán", self.magnet_btn)
@@ -914,7 +919,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._set_magnet(self.cfg.get("magnet", "off"), save=False)
         bar.addSeparator()
         self.color_btn = QtWidgets.QToolButton()
-        self.color_btn.setText("■")
+        self.color_btn.setIconSize(QtCore.QSize(DRAW_ICON, DRAW_ICON))
         self.color_btn.setToolTip("Color del próximo dibujo")
         self.color_btn.clicked.connect(self._pick_draw_color)
         bar.addWidget(self.color_btn)
@@ -929,18 +934,22 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addWidget(width_btn)
         self._set_draw_width(int(self.cfg.get("draw_width", 2)), width_btn)
         bar.addSeparator()
-        undo = bar.addAction("↶")
+        undo = bar.addAction("Deshacer")
         undo.setToolTip("Deshacer (Ctrl+Z)")
+        self._draw_icons.append((undo, "undo"))
         undo.triggered.connect(lambda: self.chart.layer.undo())
-        redo = bar.addAction("↷")
+        redo = bar.addAction("Rehacer")
         redo.setToolTip("Rehacer (Ctrl+Y)")
+        self._draw_icons.append((redo, "redo"))
         redo.triggered.connect(lambda: self.chart.layer.redo())
-        self.eye_act = bar.addAction("👁")
+        self.eye_act = bar.addAction("Mostrar dibujos")
+        self._draw_icons.append((self.eye_act, "eye"))
         self.eye_act.setToolTip("Mostrar u ocultar dibujos")
         self.eye_act.setCheckable(True)
         self.eye_act.setChecked(True)
         self.eye_act.toggled.connect(lambda on: [p.chart.layer.set_visible(on) for p in self.panes])
-        trash = bar.addAction("🗑")
+        trash = bar.addAction("Borrar dibujos")
+        self._draw_icons.append((trash, "trash"))
         trash.setToolTip("Borrar todos los dibujos de este símbolo")
         trash.triggered.connect(self._clear_drawings)
         return bar
@@ -972,13 +981,13 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 p.chart.setCursor(QtCore.Qt.CrossCursor)
         if key != "cursor":
-            tip = dict((k, t) for k, _, t in TOOLS)[key]
+            tip = dict(TOOLS)[key]
             self.statusBar().showMessage(f"{tip}  ·  Esc o clic derecho para cancelar", 6000)
 
     def _set_draw_color(self, color):
         for p in self.panes:
             p.chart.layer.color = color
-        theme.style(self.color_btn, f"color:{color}; font-size:20px;")
+        self.color_btn.setIcon(icons.swatch(color, DRAW_ICON))
         self.cfg["draw_color"] = color
 
     def _pick_draw_color(self):
@@ -2039,6 +2048,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.compare_btn.setIcon(icons.icon("compare"))
         self.watch_dock.toggleViewAction().setIcon(icons.icon("list"))
         self.analysis_dock.toggleViewAction().setIcon(icons.icon("analysis"))
+        for target, name in self._draw_icons:
+            target.setIcon(icons.icon(name, size=DRAW_ICON, on_color="#ffffff"))
         self._watch_refresh.setText("")
         self._watch_refresh.setIcon(icons.icon("refresh"))
         self._update_alert_button()
