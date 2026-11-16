@@ -42,23 +42,24 @@ Hay un solo buscador (arriba a la izquierda, Ctrl+L) para todos los mercados. Es
 
 ### Comparar, ratios y diferenciales
 
-- **Comparar** (botón ⇄ Comparar): agrega uno o más símbolos sobre la gráfica. El eje pasa a **% de cambio desde el inicio del periodo** (1A, 5A…, abajo de la gráfica), así todas las líneas arrancan en 0 %. La leyenda muestra el % y el precio de cada uno, y con ✕ (o clic derecho) quitas una comparación.
+- **Comparar** (botón Comparar): agrega uno o más símbolos sobre la gráfica. El eje pasa a **% de cambio desde el inicio del periodo** (1A, 5A…, abajo de la gráfica), así todas las líneas arrancan en 0 %. La leyenda muestra el % y el precio de cada uno, y con ✕ (o clic derecho) quitas una comparación.
 - **Ratio:** escribe `A/B` en el buscador, por ejemplo `AAPL/^GSPC` (fuerza relativa contra el S&P 500), `GC=F/SI=F` (oro/plata) o `BTC-USD/ETH-USD`.
 - **Diferencial:** escribe `A - B` con espacios alrededor del guion, por ejemplo `MACRO:UST10Y - MACRO:UST2Y`. Los espacios hacen falta porque hay tickers con guion, como `BTC-USD`.
 - Los ratios y diferenciales se comportan como cualquier símbolo: velas, indicadores, dibujos, alertas y lista de seguimiento. Si los mercados tienen horarios distintos (cripto contra acciones), se usa el último dato disponible de cada uno.
 
 ## Interfaz
 
-- **Barra superior:** menú ☰, ✎ (herramientas de dibujo), buscador, intervalos rápidos (5m, 15m, 1h, 4h, D, S, M) y la lista con todos los intervalos; luego el tipo de gráfica, Indicadores, Comparar, el diseño de gráficas y ⟳ (actualizar).
-- **Encabezado:** el símbolo, el precio y los datos de la vela van dentro de la gráfica, arriba a la izquierda, y dejan pasar el mouse.
-- **Columna de iconos a la derecha:** 📋 listas de seguimiento, 📊 análisis y 🔔 alertas, con el número de alertas activas. Las listas y el análisis abren un panel a la vez; otro clic lo cierra. La app recuerda cuál dejaste abierto.
-- **Panel inferior:** un clic en una pestaña lo abre, otro clic en la misma lo pliega (también Ctrl+J), y su borde superior cambia la altura.
+- **Barra superior:** menú (☰), lápiz (herramientas de dibujo), buscador, intervalos rápidos (5m, 15m, 1h, 4h, D, Sem, Mes: cuánto dura cada vela) y la lista con todos los intervalos; luego el tipo de gráfica, Indicadores, Comparar, el diseño de gráficas y ⟳ (actualizar todas las gráficas, F5). Los iconos se dibujan con el color del tema.
+- **Encabezado:** el símbolo, el precio y los datos de la vela van dentro de la gráfica, arriba a la izquierda, sobre un fondo translúcido, y dejan pasar el mouse. La gráfica de precio deja libre arriba la altura del encabezado para que las velas no pasen por debajo del texto.
+- **Al cargar:** mientras se descarga otro símbolo o intervalo, la gráfica anterior se atenúa y dice «Cargando…», para que nunca parezca que esas velas son del símbolo nuevo. Si algo no carga, aparece un aviso sobre la gráfica con **Reintentar**; se cierra con ✕ o al abrir otro símbolo.
+- **Columna de iconos a la derecha:** listas de seguimiento, análisis y alertas (la campana lleva el número de alertas activas). Las listas y el análisis abren un panel a la vez; otro clic lo cierra. La app recuerda cuál dejaste abierto.
+- **Panel inferior:** un clic en una pestaña lo abre, otro clic en la misma lo pliega (también Ctrl+J; la flecha ▴/▾ de la pestaña dice cuál de las dos hará), y su borde superior cambia la altura.
   - **Movimientos:** los símbolos de la lista activa, de mayor a menor cambio. Un clic abre el símbolo.
-  - **Alertas:** las últimas alertas disparadas. Un clic abre el símbolo.
-  - **Notas:** texto libre por símbolo, que se guarda solo.
+  - **Alertas:** las últimas alertas disparadas. Un clic abre el símbolo. Las que llegan con la pestaña cerrada se cuentan en ella («Alertas ● 2») hasta que la abras.
+  - **Notas:** texto libre por símbolo, que se guarda solo. «Notas ●» indica que el símbolo abierto tiene notas.
   - **Mapa de calor** (también Ver → Mapa de calor de la lista o Ctrl+M): un cuadro por símbolo de la lista activa, agrupados por sección y ordenados de mayor a menor cambio del día. Verde si sube y rojo si baja, más intenso cuanto mayor es el cambio; el selector de la derecha (± 1 % a ± 10 %) fija con qué cambio se llega al color más fuerte. Un clic abre el símbolo. Todos los cuadros miden lo mismo. Usa las mismas cotizaciones que la lista, así que se actualiza con ella; para ver otra lista, cámbiala en el panel de listas.
-- **Debajo de la gráfica:** cuánta historia ver (1D, 5D, 1M, 3M, 6M, YTD, 1A, 2A, 5A, 10A, Todo), escala Log, actualización Auto, Ver todo y Recientes. En intervalos intradía se desactivan los rangos que Yahoo no ofrece.
-- **Panel de análisis** (📊 a la derecha, Ver → Panel de análisis o Ctrl+E), para acciones con cobertura de analistas:
+- **Debajo de la gráfica:** cuánta historia ver (rango: 1D, 5D, 1M, 3M, 6M, YTD, 1A, 2A, 5A, 10A, Todo), escala Log, %, Invertir, actualización Auto, Ver todo y Recientes. Lo elegido o encendido se marca en azul. En intervalos intradía se desactivan los rangos que Yahoo no ofrece.
+- **Panel de análisis** (icono de barras a la derecha, Ver → Panel de análisis o Ctrl+E), para acciones con cobertura de analistas:
   - Market cap de la empresa, en su moneda de cotización. También aparece en acciones sin cobertura de analistas.
   - Próximo reporte trimestral con su fecha, la utilidad por acción y los ingresos estimados.
   - Historial de reportes: estimado contra real y sorpresa en %.
@@ -71,7 +72,7 @@ Hay un solo buscador (arriba a la izquierda, Ctrl+L) para todos los mercados. Es
 - **Cuadrícula de fondo:** Ver → Cuadrícula (sin cuadrícula, suave, media o fuerte); Ctrl+G la enciende y apaga.
 - **Tema:** Ver → Tema (oscuro o claro); Ctrl+T cambia entre los dos sin reiniciar. En el tema claro, las líneas blancas (como la SMA 200 inicial) se dibujan en negro.
 - **Colores de las velas:** Ver → Colores de las velas elige el color alcista y el bajista. Aplica a velas, barras, Heikin Ashi, Renko, Kagi, Point & Figure, línea base y al perfil de volumen. «Restablecer» vuelve al verde y rojo originales.
-- **Menú ☰:** Archivo (buscar, importar CSV, guardar imagen), Ver (paneles, escala, cuadrícula, actualización, pantalla completa), Herramientas (indicadores, alertas, clave de FRED) y Ayuda (atajos de teclado: F1).
+- **Menú ☰:** Archivo (buscar, importar CSV, guardar imagen), Ver (paneles, escala, cuadrícula, actualización, pantalla completa), Herramientas (indicadores, alertas, clave de FRED) y Ayuda (atajos de teclado: F1, y consejos para empezar, que también se muestran solos la primera vez).
 
 ### Varias gráficas
 
@@ -97,7 +98,7 @@ Hay un solo buscador (arriba a la izquierda, Ctrl+L) para todos los mercados. Es
 - Rueda del mouse: zoom en el tiempo · arrastrar: desplazar · el eje Y se ajusta solo.
 - **Indicadores** (Ctrl+I): catálogo por categorías, parámetros editables, color y orden. La flecha del botón agrega un indicador directo con valores por defecto.
 - **Plantillas de indicadores** (flecha del botón Indicadores → Plantillas): guarda con nombre los indicadores de la gráfica activa, con sus parámetros y colores, y aplícalos después a cualquier símbolo o gráfica. Aplicar una plantilla sustituye los indicadores que hubiera.
-- **Leyenda de la gráfica:** al pasar el mouse sobre un indicador (por ejemplo "EMA 20") aparecen ⚙ configurar, 👁 ocultar/mostrar y ✕ quitar; con clic derecho, el mismo menú. Los ocultos quedan en gris para volver a mostrarlos.
+- **Leyenda de la gráfica:** al pasar el mouse sobre un indicador (por ejemplo "EMA 20") aparecen ⚙ configurar, 👁 ocultar/mostrar y ✕ quitar; con clic derecho, el mismo menú. Los ocultos quedan en gris para volver a mostrarlos; si hay dos o más, se juntan en un renglón («2 ocultos: …») que se despliega al pasar el mouse. La leyenda escribe el primer parámetro y, después, solo hasta el último que cambiaste («RSI 14», «MACD 12», «MACD 12 26 5»). En Renko, Kagi, Point & Figure y Line Break, los datos del cursor muestran la barra («Ladrillo 24,650 → 23,800») en lugar de un cambio que se confundiría con el del día.
 - Tipos de gráfica: velas, velas huecas, Heikin Ashi, barras OHLC, línea, área, línea base, Renko, Kagi, Point & Figure y Line Break.
   - **Línea base:** verde arriba y rojo abajo de la mitad del rango visible.
   - **Renko, Kagi, Point & Figure y Line Break** no siguen el tiempo: los indicadores y dibujos se calculan sobre sus barras, la etiqueta de precio muestra el último precio real y no hay cuenta regresiva. Comparar no aplica en estos tipos. El botón ⚙ junto al tipo ajusta el tamaño del ladrillo o cuadro, la reversa o las líneas; en 0, el tamaño sale del ATR de 14 velas.
@@ -105,14 +106,17 @@ Hay un solo buscador (arriba a la izquierda, Ctrl+L) para todos los mercados. Es
 - **Invertir** (abajo de la gráfica, Ver → Invertir escala o Alt+I): voltea la gráfica de precio de cabeza, con los precios altos abajo, para ver el movimiento al revés y revisar si un patrón se sostiene sin el sesgo alcista o bajista. Se guarda por gráfica y se combina con Log o %. Los indicadores de los paneles inferiores no se voltean.
 - **Log** (abajo de la gráfica o Alt+L): escala logarítmica en la gráfica de precio, incluidos los indicadores dibujados sobre ella.
 - Intervalos de 1 minuto a 12 meses. Las velas de 4 horas se arman con datos de 1 hora, las de 2 y 3 días con velas diarias, y las de 2 semanas con velas semanales (siempre empiezan en lunes). Las de 2 y 3 días cuentan días hábiles, salvo en cripto, que cuenta días de calendario; un festivo acorta la vela que le toca. Las de 3 días de BTC y ETH coinciden con las de Binance; en otros pares los bloques pueden empezar en otro día, porque Binance los cuenta desde que listó cada par. Las de 2, 3, 6 y 12 meses se arman con velas mensuales, alineadas a bimestres, trimestres, semestres y años del calendario.
-- El panel de listas se abre y se cierra con 📋 a la derecha, con la ✕ o con Ctrl+B.
+- El panel de listas se abre y se cierra con su icono a la derecha, con la ✕ o con Ctrl+B.
+- **Teclado en la lista:** las flechas ↑ ↓ (y Re Pág, Av Pág, Inicio, Fin) recorren la lista y abren cada símbolo; Supr quita el seleccionado.
+- **Deshacer:** al quitar un símbolo, la barra de estado muestra «Deshacer» unos segundos y lo regresa a su lugar.
+- El precio de un símbolo que está abierto en una gráfica es el mismo en la lista. Al pasar el mouse por el precio se ve de qué hora es.
 - Varias listas de seguimiento: el menú ⋯ crea, duplica, renombra y elimina listas. Cada símbolo muestra debajo el nombre de la empresa o serie. Con clic derecho copias un símbolo a otra lista o creas una alerta.
 - Orden y secciones a tu gusto:
   - **Ordenar:** arrastra un símbolo para cambiarlo de lugar o pasarlo a otra sección. También puedes arrastrar una sección completa.
   - **Secciones:** crea secciones con el nombre que quieras desde el menú ⋯ o con clic derecho. Con clic derecho sobre una sección la renombras, la ordenas de la A a la Z o la eliminas.
   - **Mover sin arrastrar:** clic derecho sobre el símbolo → «Mover a sección».
   - **Agregar actual:** pone el símbolo en la sección seleccionada. Si no hay ninguna seleccionada, va a la de su mercado. El orden nunca cambia solo.
-- **Dibujo** (barra vertical a la izquierda de la gráfica; se oculta y se muestra con **✎** en la barra superior, Ver → Herramientas de dibujo o Ctrl+D):
+- **Dibujo** (barra vertical a la izquierda de la gráfica; se oculta y se muestra con el **lápiz** de la barra superior, Ver → Herramientas de dibujo o Ctrl+D):
   - Herramientas agrupadas: cursor; líneas (horizontal, rayo horizontal, vertical, tendencia, rayo, flecha); canales (canal paralelo, tridente de Andrews, canal de regresión); formas (rectángulo, círculo/elipse, dibujo libre); texto e imagen (texto, nota, globo de texto, imagen PNG/JPG…); Fibonacci y Gann (retroceso, extensión por tendencia, abanico, zonas de tiempo, caja de Gann); patrones (onda de impulso de Elliott, corrección ABC, XABCD); trading (medir, rango de fecha y precio, posición larga, posición corta, VWAP anclado, perfil de volumen de rango fijo); borrador. La flechita de cada grupo abre sus herramientas y el botón recuerda la última que usaste.
   - **Medir:** Shift+clic (o Shift+arrastrar) en cualquier momento, o la herramienta 📏. Muestra el cambio de precio, el %, las velas y el tiempo. Otro clic o Esc la quita; no se guarda.
   - **Posición larga o corta:** clic o arrastra hasta el objetivo. Las asas ajustan objetivo, stop y ancho, y la caja muestra el riesgo/beneficio.
@@ -130,7 +134,7 @@ Hay un solo buscador (arriba a la izquierda, Ctrl+L) para todos los mercados. Es
   - Esc cancela la herramienta, Ctrl+Z deshace y Ctrl+Y rehace (crear, mover, cambiar de estilo y borrar, por símbolo y mientras la app siga abierta), 👁 oculta los dibujos y 🗑 los borra todos.
   - Se guardan por símbolo, anclados a fecha y precio, así que siguen en su lugar al cambiar el intervalo, el periodo o la escala log.
   - Las imágenes se copian a `%USERPROFILE%\.chartview\images`.
-- **Alertas** (🔔 a la derecha o Ctrl+Alt+A):
+- **Alertas** (campana a la derecha o Ctrl+Alt+A):
   - Condiciones: el precio cruza un nivel o queda por encima/debajo de él; el cambio del día sube o cae más de X %; el RSI cruza un umbral; el precio cruza una SMA/EMA en el intervalo que elijas.
   - Funcionan con acciones, índices, cripto y series macro.
   - Avisan con una notificación de escritorio, un sonido y parpadeo en la barra de tareas. Al hacer clic en la notificación se abre la gráfica.

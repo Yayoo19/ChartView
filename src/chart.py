@@ -22,6 +22,8 @@ PALETTE = ["#2962ff", "#ff6d00", "#e040fb", "#00bcd4", "#ffd600", "#ec407a", "#7
 CHART_TYPES = ["Velas", "Velas huecas", "Heikin Ashi", "Barras OHLC", "Línea", "Área", "Línea base",
                "Renko", "Kagi", "Point & Figure", "Line Break"]
 CANDLE_TYPES = ("Velas", "Velas huecas", "Heikin Ashi", "Barras OHLC", "Renko", "Line Break")
+# tipos que no siguen el tiempo: cómo se llama cada barra en los datos del cursor
+_BAR_NAMES = {"Renko": "Ladrillo", "Kagi": "Línea", "Point & Figure": "Columna", "Line Break": "Línea"}
 
 pg.setConfigOptions(antialias=True, background=BG, foreground=FG)
 
@@ -64,6 +66,15 @@ def fmt_big(v) -> str:
         if a >= div:
             return f"{v / div:.2f}{suf}"
     return f"{v:.0f}" if a >= 100 else fmt_price(v)
+
+
+def fmt_axis_big(v) -> str:
+    """Como ``fmt_big`` pero sin ceros sobrantes, para las marcas de un eje: 200B, 1.5B, 250M."""
+    text = fmt_big(v)
+    if text[-1:].isalpha() and "." in text:
+        num, suf = text[:-1], text[-1]
+        return num.rstrip("0").rstrip(".") + suf
+    return text
 
 
 _DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
@@ -399,7 +410,7 @@ class ValueAxis(pg.AxisItem):
                 out.append(f"{p:,.0f}" if p >= 1000 else fmt_price(p))
             return out
         if values and max(abs(v) for v in values) >= 1e5:
-            return [fmt_big(v) for v in values]
+            return [fmt_axis_big(v) for v in values]
         return super().tickStrings(values, scale, spacing)
 
 
@@ -428,6 +439,9 @@ class LegendItem(pg.TextItem):
         self.chart = chart
         self.entries: list[_Entry] = []
         self.hover_row: int | None = None
+        # sin el mouse encima, los indicadores ocultos se juntan en un renglón («2 ocultos: …»);
+        # al pasar el mouse se muestran uno por uno para poder volver a mostrarlos
+        self.hovering = False
         f = QtGui.QFont()
         f.setPointSize(9)
         self.setFont(f)
@@ -446,6 +460,11 @@ class LegendItem(pg.TextItem):
         return self.textItem.document().documentLayout().anchorAt(self._doc_point(pos))
 
     def hoverEvent(self, ev):
+        hovering = not ev.isExit()
+        if hovering != self.hovering:
+            self.hovering = hovering
+            self.hover_row = None
+            self.chart.refresh_labels()  # despliega o junta los ocultos antes de ver qué renglón se toca
         row = None if ev.isExit() else self._row_at(ev.pos())
         if row is not None and (row >= len(self.entries) or not self.entries[row].interactive):
             row = None
@@ -994,6 +1013,7 @@ class ChartWidget(pg.GraphicsLayoutWidget):
         ``pct_scale``: etiqueta el eje en % contra la primera vela visible.
         ``last_price``: precio real, si difiere del último cierre de ``df`` (Renko, Kagi…).
         ``opts``: datos del tipo de gráfica (cuadro y dirección de las columnas de Point & Figure)."""
+        self._chart_type = chart_type
         old = None
         if keep_view and self.plots and self.df is not None:
             old = (self.plots[0].getViewBox().viewRange()[0], len(self.df))
@@ -1307,9 +1327,25 @@ class ChartWidget(pg.GraphicsLayoutWidget):
                 if hi - lo <= 0:
                     d = abs(hi) * 0.01 or 1.0
                     lo, hi = lo - d, hi + d
+                if p is self.plots[0]:
+                    lo, hi = self._headroom(p, lo, hi)
                 p.setYRange(lo, hi, padding=0.07)
                 if p is self.plots[0] and self._baseline is not None:
                     self._baseline.set_base((lo + hi) / 2)
+
+    def _headroom(self, plot, lo: float, hi: float) -> tuple[float, float]:
+        """Deja libre arriba el alto del encabezado (símbolo, precio y datos de la vela), para que
+        las velas no pasen por debajo del texto. Con la escala invertida, el espacio va abajo en datos."""
+        height = plot.getViewBox().height()
+        reserve = self.legend_top + 4
+        if height <= 0 or reserve <= 8:
+            return lo, hi
+        f = min(reserve / height, 0.3)
+        # con el margen de 7 % que agrega setYRange, la parte libre queda en (f + 0.07) / 1.14 ≥ f
+        extra = (hi - lo) * f / (1 - f)
+        if plot.getViewBox().yInverted():
+            return lo - extra, hi
+        return lo, hi + extra
 
     def _update_pct_base(self, x0: float):
         """Escala %: el 0 % es el cierre de la primera vela visible, como en TradingView."""
@@ -1400,9 +1436,16 @@ class ChartWidget(pg.GraphicsLayoutWidget):
         icon = "color:#b2b5be; text-decoration:none"
         for p, entries in self._entries.items():
             legend = self._labels[p]
+            hidden = [e for e in entries if e.hidden and e.compare is None]
+            if len(hidden) > 1 and not legend.hovering:
+                names = " · ".join(e.label for e in hidden)
+                entries = [e for e in entries if e not in hidden] + [_Entry(f"{len(hidden)} ocultos: {names}", [])]
             legend.entries = entries
             lines = []
             for row, e in enumerate(entries):
+                if e.index < 0 and not e.outs and e.compare is None:  # renglón que junta los ocultos
+                    lines.append(f"<div><span style='color:#5d606b'>{e.label}</span></div>")
+                    continue
                 if e.compare is not None:
                     pct, raw = e.compare
                     pv = pct[i] if 0 <= i < len(pct) else np.nan
@@ -1430,6 +1473,10 @@ class ChartWidget(pg.GraphicsLayoutWidget):
                 lines.append(f"<div>{text}</div>")  # un bloque por renglón: así se sabe qué indicador se tocó
             # como con la línea del cursor: si el texto se acorta, Qt puede no borrar el final del anterior
             before = legend.sceneBoundingRect()
+            # fondo translúcido: la leyenda se lee aunque pase por encima de las velas
+            fill = QtGui.QColor(theme.c(BG))
+            fill.setAlpha(200 if lines else 0)
+            legend.fill = pg.mkBrush(fill)
             legend.setHtml(theme.css("".join(lines)))
             area = self.mapFromScene(before.united(legend.sceneBoundingRect())).boundingRect()
             self.viewport().update(area.adjusted(-2, -2, 2, 2))
@@ -1444,6 +1491,17 @@ class ChartWidget(pg.GraphicsLayoutWidget):
         def kv(k, v):
             return f"<span style='color:{FG}'>{k}</span> <span style='color:{col}'>{v}</span>"
 
+        unit = _BAR_NAMES.get(getattr(self, "_chart_type", ""))
+        if unit:
+            # Renko, Kagi…: la barra no es una vela del tiempo; su «cambio» contra la barra anterior
+            # se confundiría con el cambio del día que va en el encabezado
+            col = theme.up() if r["Close"] >= r["Open"] else theme.down()
+            self.hovered.emit(theme.css("&nbsp;&nbsp;".join([
+                f"<span style='color:#d1d4dc'>{date}</span>",
+                kv(unit, f"{fmt_price(r['Open'])} → {fmt_price(r['Close'])}"),
+                kv("Vol", fmt_big(r["Volume"])),
+            ])))
+            return
         self.hovered.emit(theme.css("&nbsp;&nbsp;".join([
             f"<span style='color:#d1d4dc'>{date}</span>",
             kv("A", fmt_price(r["Open"])), kv("Max", fmt_price(r["High"])),

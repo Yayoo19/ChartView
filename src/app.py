@@ -8,7 +8,7 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 from pyqtgraph.util.garbage_collector import GarbageCollector
 
-from . import alerts, config, data, macro, theme
+from . import alerts, config, data, icons, macro, theme
 from .alerts_ui import AlertsWindow
 from .analysis import AnalysisPanel
 from .bottom_panel import BottomPanel
@@ -25,8 +25,9 @@ from .workers import run_task
 REFRESH_OPTIONS = [("15 s", 15), ("30 s", 30), ("1 min", 60), ("5 min", 300), ("15 min", 900)]
 
 # botones rápidos de intervalo (texto corto, intervalo); el resto está en la lista desplegable
+# «Sem» y «Mes» en lugar de «S» y «M»: la «M» se confundía con los minutos (5m) y con el rango «1M» de abajo
 QUICK_INTERVALS = [("5m", "5 minutos"), ("15m", "15 minutos"), ("1h", "1 hora"), ("4h", "4 horas"),
-                   ("D", "1 día"), ("S", "1 semana"), ("M", "1 mes")]
+                   ("D", "1 día"), ("Sem", "1 semana"), ("Mes", "1 mes")]
 # colores de las líneas de comparación (distintos de las velas y de los primeros indicadores)
 COMPARE_COLORS = ["#ff9800", "#e040fb", "#00bcd4", "#ffd600", "#76ff03", "#ec407a", "#90caf9"]
 # botones de rango bajo la gráfica
@@ -41,7 +42,8 @@ GRID_LEVELS = [("Sin cuadrícula", 0.0), ("Suave", 0.12), ("Media", 0.22), ("Fue
 WINDOW_STATE_VERSION = 2  # el acomodo guardado antes de la columna de la derecha ya no aplica
 SHORTCUTS = [
     ("Ctrl+L", "Ir al buscador de símbolos"), ("Ctrl+F", "Búsqueda avanzada"), ("F5", "Actualizar datos"),
-    ("Inicio", "Ver las últimas velas"), ("Alt+L", "Escala logarítmica"), ("Ctrl+B", "Mostrar u ocultar listas"), ("Ctrl+D", "Mostrar u ocultar herramientas de dibujo"),
+    ("Inicio", "Ver las últimas velas"), ("↑ ↓ en la lista", "Abrir el símbolo anterior o siguiente"),
+    ("Supr en la lista", "Quitar el símbolo seleccionado"), ("Alt+L", "Escala logarítmica"), ("Ctrl+B", "Mostrar u ocultar listas"), ("Ctrl+D", "Mostrar u ocultar herramientas de dibujo"),
     ("Ctrl+E", "Mostrar u ocultar el panel de análisis"), ("Ctrl+J", "Abrir o plegar el panel inferior"),
     ("Ctrl+I", "Indicadores"), ("Ctrl+Alt+A", "Alertas"), ("Ctrl+S", "Guardar imagen de la gráfica"),
     ("Alt+P", "Escala porcentual"), ("Alt+I", "Invertir la escala (gráfica de cabeza)"), ("Ctrl+Z", "Deshacer en los dibujos"), ("Ctrl+Y", "Rehacer en los dibujos"),
@@ -95,6 +97,20 @@ class WatchTree(QtWidgets.QTreeWidget):
     y secciones completas. El árbol no se mueve solo: avisa el cambio y la ventana lo rehace desde la config."""
     symbolMoved = QtCore.Signal(int, int, int, int)  # sección y fila de origen, sección y fila de destino
     sectionMoved = QtCore.Signal(int, int)  # índice de origen, posición de destino (antes de quitarla)
+    keyNavigated = QtCore.Signal()  # se movió la selección con el teclado (flechas, Re Pág, Av Pág, Inicio, Fin)
+    deletePressed = QtCore.Signal()
+
+    _NAV_KEYS = {QtCore.Qt.Key_Up, QtCore.Qt.Key_Down, QtCore.Qt.Key_PageUp, QtCore.Qt.Key_PageDown,
+                 QtCore.Qt.Key_Home, QtCore.Qt.Key_End}
+
+    def keyPressEvent(self, ev):
+        if ev.key() == QtCore.Qt.Key_Delete:
+            self.deletePressed.emit()
+            return
+        before = self.currentItem()
+        super().keyPressEvent(ev)
+        if ev.key() in self._NAV_KEYS and self.currentItem() is not before:
+            self.keyNavigated.emit()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -181,6 +197,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_rail()
         self._build_menu()
         self._build_shortcuts()
+        self._build_undo()
+        self._apply_icons()
         self.statusBar().showMessage("Listo")
 
         self.timer = QtCore.QTimer(self)
@@ -200,6 +218,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.bottom.set_state(int(self._bottom_start.get("tab", 0)), bool(self._bottom_start.get("open")))
         QtCore.QTimer.singleShot(0, self._load_all)
         QtCore.QTimer.singleShot(500, self.refresh_quotes)
+        if not self.cfg.get("tips_shown"):
+            QtCore.QTimer.singleShot(1500, self.show_tips)
 
     # ================================================================ varias gráficas
     # El resto de la ventana (indicadores, comparar, alertas, análisis…) trabaja sobre la gráfica activa.
@@ -532,7 +552,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.auto_every.addItem(label, secs)
         self.auto_every.setCurrentIndex(max(0, self.auto_every.findData(self.cfg.get("refresh_secs", 60))))
         self.auto_every.currentIndexChanged.connect(self._apply_auto_refresh)
-        self.refresh_act = action("Actualizar datos", "Actualizar datos (F5)", "F5", short="⟳",
+        self.refresh_act = action("Actualizar datos", "Actualizar todas las gráficas (F5)", "F5", short="⟳",
                                   slot=lambda: self._refresh_all())
         self.fit_act = action("Ver toda la historia", "Ver toda la historia cargada", short="Ver todo",
                               slot=lambda: self.chart.fit_all())
@@ -548,6 +568,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tb.setObjectName("main_toolbar")
         tb.setMovable(False)
         tb.setIconSize(QtCore.QSize(16, 16))
+        tb.setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
         self.addToolBar(tb)
         self.main_tb = tb
         self.menu_btn = QtWidgets.QToolButton()
@@ -571,14 +592,14 @@ class MainWindow(QtWidgets.QMainWindow):
         for short, label in QUICK_INTERVALS:
             b = QtWidgets.QToolButton()
             b.setText(short)
-            b.setToolTip(label)
+            b.setToolTip(f"Intervalo: cada vela dura {label}")
             b.setCheckable(True)
             b.clicked.connect(lambda _c=False, lab=label: self.interval.setCurrentText(lab))
             self._interval_group.addButton(b)
             self._interval_btns[label] = b
             tb.addWidget(b)
         self.interval = QtWidgets.QComboBox()
-        self.interval.setToolTip("Todos los intervalos")
+        self.interval.setToolTip("Intervalo de cada vela (todos los disponibles)")
         self.interval.addItems(list(data.INTERVALS))
         self.interval.setCurrentText(self.active.interval)
         self.interval.currentTextChanged.connect(self._on_interval)
@@ -586,7 +607,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tb.addSeparator()
 
         self.ctype = QtWidgets.QComboBox()
-        self.ctype.setToolTip("Tipo de gráfica")
+        self.ctype.setToolTip("Tipo de gráfica: velas, línea, Heikin Ashi, Renko…")
         self.ctype.addItems(CHART_TYPES)
         self.ctype.setCurrentText(self.active.chart_type)
         self.ctype.currentTextChanged.connect(self._on_chart_type)
@@ -598,7 +619,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_chart_params_button()
 
         ind_btn = QtWidgets.QToolButton()
-        ind_btn.setText("📈 Indicadores")
+        ind_btn.setText("Indicadores")
+        ind_btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.ind_btn = ind_btn
         ind_btn.setToolTip("Administrar indicadores (Ctrl+I)")
         ind_btn.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
         ind_btn.clicked.connect(self.open_indicators)
@@ -618,7 +641,8 @@ class MainWindow(QtWidgets.QMainWindow):
         ind_btn.setMenu(menu)
         tb.addWidget(ind_btn)
         self.compare_btn = QtWidgets.QToolButton()
-        self.compare_btn.setText("⇄ Comparar")
+        self.compare_btn.setText("Comparar")
+        self.compare_btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
         self.compare_btn.setToolTip("Comparar con otros símbolos en % de cambio")
         self.compare_btn.setPopupMode(QtWidgets.QToolButton.InstantPopup)
         self._compare_menu = QtWidgets.QMenu(self.compare_btn)
@@ -641,7 +665,7 @@ class MainWindow(QtWidgets.QMainWindow):
         theme.style(w, 
             "#rangebar QToolButton{background:transparent;border:none;border-radius:4px;padding:3px 9px;color:#b2b5be;}"
             "#rangebar QToolButton:hover{background:#2a2e39;}"
-            "#rangebar QToolButton:checked{background:#2a2e39;color:#fefefe;}"
+            "#rangebar QToolButton:checked{background:#2962ff;color:#ffffff;}"
             "#rangebar QToolButton:disabled{color:#4a4e59;}"
             "#rangebar QComboBox{padding:2px 6px;}")
         h = QtWidgets.QHBoxLayout(w)
@@ -654,7 +678,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for key in RANGE_ORDER:
             b = QtWidgets.QToolButton()
             b.setText(RANGE_LABELS[key])
-            b.setToolTip(f"Ver {labels[key].lower()} de historia")
+            b.setToolTip(f"Rango: ver {labels[key].lower()} de historia")
             b.setCheckable(True)
             b.clicked.connect(lambda _c=False, k=key: self._on_range(k))
             self._range_group.addButton(b)
@@ -742,6 +766,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         a = mb.addMenu("A&yuda")
         a.addAction("Atajos de teclado", self.show_shortcuts, QtGui.QKeySequence("F1"))
+        a.addAction("Consejos para empezar", self.show_tips)
         a.addAction("Acerca de ChartView", self.show_about)
         # un menú oculto no atiende atajos por sí solo: la ventana los toma
         for menu in mb.findChildren(QtWidgets.QMenu):
@@ -765,6 +790,27 @@ class MainWindow(QtWidgets.QMainWindow):
     def show_shortcuts(self):
         rows = "".join(f"<tr><td style='padding:3px 16px 3px 0'><b>{k}</b></td><td>{d}</td></tr>" for k, d in SHORTCUTS)
         QtWidgets.QMessageBox.information(self, "Atajos de teclado", f"<table>{rows}</table>")
+
+    def show_tips(self):
+        """Lo que no se descubre a simple vista; se muestra solo la primera vez y queda en Ayuda."""
+        tips = [
+            ("Buscar", "Escribe un símbolo o un nombre («walmex», «oro», «bitcoin») en el buscador (Ctrl+L)."),
+            ("Recorrer la lista", "En la lista de seguimiento, las flechas ↑ ↓ abren cada símbolo; Supr lo quita."),
+            ("Medir", "Shift+clic (o Shift+arrastrar) mide precio, % y velas en cualquier momento."),
+            ("Paneles", "Doble clic en un panel (RSI, MACD…) lo pliega; arrastra su borde para cambiar la altura."),
+            ("Indicadores", "Pasa el mouse por la leyenda para configurar ⚙, ocultar o quitar un indicador."),
+            ("Alertas", "Clic derecho sobre una línea horizontal → «Crear alerta en este precio»."),
+        ]
+        rows = "".join(f"<p style='margin:6px 0'><b>{t}.</b> {d}</p>" for t, d in tips)
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle("Consejos para empezar")
+        box.setText(f"{rows}<p style='color:#9598a1'>Todos los atajos están en Ayuda → Atajos de teclado (F1).</p>")
+        box.setStandardButtons(QtWidgets.QMessageBox.Ok)
+        box.setWindowModality(QtCore.Qt.NonModal)
+        box.show()
+        if not self.cfg.get("tips_shown"):
+            self.cfg["tips_shown"] = True
+            self._save()
 
     def show_about(self):
         QtWidgets.QMessageBox.about(
@@ -1008,17 +1054,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self.watch.setItemDelegateForColumn(0, WatchDelegate(self.watch))
         self.watch.itemActivated.connect(self._on_watch)
         self.watch.itemClicked.connect(self._on_watch)
+        # con las flechas se recorre la lista y se abre cada símbolo; la pausa evita una descarga
+        # por renglón si se deja la tecla presionada
+        self._watch_nav = QtCore.QTimer(self, singleShot=True, interval=180)
+        self._watch_nav.timeout.connect(self._on_watch_nav)
+        self.watch.keyNavigated.connect(self._watch_nav.start)
+        self.watch.deletePressed.connect(self.remove_from_watchlist)
         self.watch.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.watch.customContextMenuRequested.connect(self._watch_menu)
         lay.addWidget(self.watch, 1)
         row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("+ Agregar actual")
+        add.setToolTip("Agregar el símbolo de la gráfica activa a la lista")
         add.clicked.connect(lambda: self.add_to_watchlist())
         rem = QtWidgets.QPushButton("− Quitar")
+        rem.setToolTip("Quitar el símbolo seleccionado de la lista (Supr)")
         rem.clicked.connect(self.remove_from_watchlist)
         upd = QtWidgets.QPushButton("⟳")
+        self._watch_refresh = upd
         upd.setFixedWidth(30)
-        upd.setToolTip("Actualizar precios")
+        upd.setToolTip("Actualizar los precios de la lista (no las gráficas)")
         upd.clicked.connect(self.refresh_quotes)
         row.addWidget(add)
         row.addWidget(rem)
@@ -1065,7 +1120,8 @@ class MainWindow(QtWidgets.QMainWindow):
         rail.setMovable(False)
         rail.setFloatable(False)
         rail.setContextMenuPolicy(QtCore.Qt.PreventContextMenu)
-        rail.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
+        rail.setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
+        rail.setIconSize(QtCore.QSize(18, 18))
         theme.style(rail, "QToolBar{background:#131722;border:none;border-left:1px solid #2a2e39;padding:4px 2px;}"
                            "QToolButton{min-width:26px;min-height:26px;font-size:15px;background:transparent;"
                            "border:none;border-radius:4px;padding:2px;}"
@@ -1076,7 +1132,7 @@ class MainWindow(QtWidgets.QMainWindow):
             act = dock.toggleViewAction()
             rail.addAction(act)
             act.toggled.connect(lambda on, d=dock: self._on_panel(d, on))
-        self.alert_act = rail.addAction("🔔")
+        self.alert_act = rail.addAction("Alertas")
         self.alert_act.triggered.connect(lambda: self.open_alerts())
 
     def _on_panel(self, dock, on: bool):
@@ -1358,6 +1414,11 @@ class MainWindow(QtWidgets.QMainWindow):
             names[sym] = name
             self._apply_names()
 
+    def _on_watch_nav(self):
+        it = self.watch.currentItem()
+        if it is not None:
+            self._on_watch(it)
+
     def _on_watch(self, item, _col=0):
         s = item.data(0, QtCore.Qt.UserRole)
         if s and s != self.symbol:
@@ -1421,10 +1482,55 @@ class MainWindow(QtWidgets.QMainWindow):
         s = it.data(0, QtCore.Qt.UserRole)
         group = it.parent().text(0) if it.parent() else None
         if group and s in self._wl().get(group, []):
+            lname = self.wl_combo.currentText()
+            row = self._wl()[group].index(s)
             self._wl()[group].remove(s)
             self._fill_watchlist()
             self._save()
             self._show_quotes({})
+
+            def undo(lname=lname, group=group, row=row, s=s):
+                syms = self.cfg["watchlists"].setdefault(lname, {}).setdefault(group, [])
+                if s not in syms:
+                    syms.insert(min(row, len(syms)), s)
+                self._save()
+                if self.wl_combo.currentText() == lname:
+                    self._fill_watchlist()
+                    self._show_quotes({})
+                    self._select_symbol(s, group)
+            self._offer_undo(f"{s} se quitó de «{group}»", undo)
+
+    def _offer_undo(self, text: str, fn, secs: int = 8):
+        """Mensaje en la barra de estado con un botón «Deshacer» durante unos segundos."""
+        self._undo_fn = fn
+        self.statusBar().showMessage(text, secs * 1000)
+        self._undo_btn.show()
+        self._undo_timer.start(secs * 1000)
+
+    def _do_undo(self):
+        fn, self._undo_fn = self._undo_fn, None
+        self._undo_btn.hide()
+        self._undo_timer.stop()
+        self.statusBar().clearMessage()
+        if fn:
+            fn()
+
+    def _build_undo(self):
+        self._undo_fn = None
+        self._undo_btn = QtWidgets.QPushButton("Deshacer")
+        self._undo_btn.setToolTip("Deshacer el último cambio en la lista")
+        theme.style(self._undo_btn, "QPushButton{padding:1px 10px;color:#2962ff;background:transparent;"
+                                    "border:1px solid #2962ff;border-radius:3px;}"
+                                    "QPushButton:hover{background:#2962ff;color:#ffffff;}")
+        self._undo_btn.clicked.connect(self._do_undo)
+        self._undo_btn.hide()
+        self.statusBar().addPermanentWidget(self._undo_btn)
+        self._undo_timer = QtCore.QTimer(self, singleShot=True)
+        self._undo_timer.timeout.connect(self._expire_undo)
+
+    def _expire_undo(self):
+        self._undo_btn.hide()
+        self._undo_fn = None
 
     def remove_from_watchlist(self):
         it = self.watch.currentItem()
@@ -1447,14 +1553,30 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _show_quotes(self, q):
         """Pinta precios; se guardan en caché para mostrarlos al cambiar de lista."""
+        q = dict(q)
+        for p in self.panes:
+            # lo que muestra una gráfica manda: la lista no debe enseñar otro precio para el mismo símbolo
+            # (la cotización de la lista puede ser de otro momento o de otra fuente)
+            quote = getattr(p, "quote", None)
+            if quote and quote[0] == p.symbol and p.symbol in q:
+                _sym, last, pct = quote
+                q[p.symbol] = (last, pct if pct is not None else q[p.symbol][1])
         self._quotes = {**getattr(self, "_quotes", {}), **q}
+        times = self.__dict__.setdefault("_quote_times", {})
+        now = dt.datetime.now()
+        for s in q:
+            times[s] = now
         q = self._quotes
         for s, items in getattr(self, "_watch_items", {}).items():
             if s not in q:
                 continue
             last, chg = q[s]
+            when = times.get(s)
+            tip = f"Precio de las {when:%H:%M:%S}" if when else ""
             for it in items:
                 it.setText(1, fmt_price(last))
+                it.setToolTip(1, tip)
+                it.setToolTip(2, tip)
                 if np.isfinite(chg):
                     it.setText(2, f"{chg:+.2f}%")
                     it.setForeground(2, QtGui.QColor(UP if chg >= 0 else DOWN))
@@ -1600,6 +1722,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if not silent:
             self.statusBar().showMessage(f"Descargando {sym} ({interval})…")
             QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.BusyCursor)
+            pane.clear_error()
+            if not same or pane.df is None or interval != getattr(pane, "drawn_interval", interval):
+                # otro símbolo o intervalo: lo que se ve ya no es lo pedido hasta que llegue
+                pane.set_loading(f"Cargando {sym} · {interval}…")
         keep = keep_view and same
 
         def done(res, req=req, sym=sym, keep=keep, silent=silent):
@@ -1607,6 +1733,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QApplication.restoreOverrideCursor()
             if req != pane._req:
                 return
+            pane.set_loading(None)
+            if not silent:  # una actualización de fondo no quita el aviso de otro símbolo que falló
+                pane.clear_error()
+            pane.drawn_interval = interval
             df, meta, used = res
             changed = sym != pane.symbol
             pane.df, pane.meta, pane.symbol = df, meta, sym
@@ -1638,13 +1768,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QApplication.restoreOverrideCursor()
             if req != pane._req:
                 return
+            pane.set_loading(None)
             pane.want = pane.symbol or sym  # se queda en lo último que sí cargó
             if by_name:  # «walmex», «bitcoin»…: se busca por nombre y se abre el mejor resultado
                 def found(rows, req=req):
                     if req == pane._req and rows:
                         self.load(rows[0]["symbol"], raw=True, pane=pane)
                     elif req == pane._req:
-                        QtWidgets.QMessageBox.warning(self, "No se encontró", f"No encontré nada para «{sym}».")
+                        pane.show_error(f"No se encontró «{sym}»",
+                                        "Revisa cómo se escribe o usa la búsqueda avanzada (Ctrl+F).")
                         if pane is self.active:
                             self.sym_edit.setText(pane.symbol)
                 self.statusBar().showMessage(f"Buscando «{sym}» por nombre…")
@@ -1655,7 +1787,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 pane.header.setText(theme.css(f"<b style='color:#fefefe'>{sym}</b>&nbsp;&nbsp;"
                                                   f"<span style='color:{DOWN}'>no se pudo cargar</span>"))
             if not silent:
-                QtWidgets.QMessageBox.warning(self, "No se pudo cargar", f"{sym}\n\n{err}")
+                pane.show_error(f"No se pudo cargar {sym}", str(err)[:300],
+                                retry=lambda: self.load(sym, raw=True, pane=pane))
             if pane is self.active:
                 self.sym_edit.setText(pane.symbol or sym)
 
@@ -1678,7 +1811,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _update_compare_button(self):
         n = len(self.comparisons)
-        self.compare_btn.setText(f"⇄ Comparar ({n})" if n else "⇄ Comparar")
+        self.compare_btn.setText(f"Comparar ({n})" if n else "Comparar")
 
     def add_comparison(self, sym: str | None = None):
         if not sym:
@@ -1778,7 +1911,15 @@ class MainWindow(QtWidgets.QMainWindow):
             chart.set_countdown(None if transformed else data.candle_end(df, pane.meta, interval))
         except Exception:  # noqa: BLE001 - sin cuenta regresiva si Yahoo no da el horario
             chart.set_countdown(None)
-        self._update_header(intraday, pane)
+        last, pct = self._update_header(intraday, pane)
+        # el renglón de la lista sigue a la gráfica: así no muestran dos precios distintos.
+        # El % solo se pasa si es el cambio del día (intradía contra el cierre de ayer, o velas diarias)
+        if pane.symbol in getattr(self, "_watch_items", {}):
+            same_day = intraday or interval == "1 día"
+            old = getattr(self, "_quotes", {}).get(pane.symbol)
+            pane.quote = (pane.symbol, last, pct if same_day else None)
+            if same_day or old is not None:
+                self._show_quotes({pane.symbol: (last, pct if same_day else old[1])})
         if self.sync["time"]:  # recargar no debe desalinear las gráficas
             if pane is self.active:
                 self._align_view(pane, [p for p in self.panes if p is not pane])
@@ -1819,6 +1960,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                       f"<span style='color:{col}'>{fmt_change(chg)} ({pct:+.2f}%)</span>"))
         if pane is self.active:
             self.setWindowTitle(f"{pane.symbol} {fmt_price(last)} — ChartView")
+        return last, pct
 
     # ======================================================== indicadores
     def open_indicators(self):
@@ -1885,6 +2027,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cfg["theme"] = name
         self._retheme()
 
+    def _apply_icons(self):
+        """Iconos dibujados (no emoji) con el color del tema; se vuelven a pintar al cambiarlo."""
+        self.menu_btn.setText("")
+        self.menu_btn.setIcon(icons.icon("menu"))
+        self.drawbar_act.setIcon(icons.icon("pencil"))
+        self.refresh_act.setIcon(icons.icon("refresh"))
+        self.ctype_cfg.setText("")
+        self.ctype_cfg.setIcon(icons.icon("gear"))
+        self.ind_btn.setIcon(icons.icon("indicators"))
+        self.compare_btn.setIcon(icons.icon("compare"))
+        self.watch_dock.toggleViewAction().setIcon(icons.icon("list"))
+        self.analysis_dock.toggleViewAction().setIcon(icons.icon("analysis"))
+        self._watch_refresh.setText("")
+        self._watch_refresh.setIcon(icons.icon("refresh"))
+        self._update_alert_button()
+
     def _toggle_theme(self):
         self.set_theme("Oscuro" if theme.is_light() else "Claro")
 
@@ -1892,6 +2050,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Vuelve a pintar todo con el tema y los colores de velas de la configuración."""
         theme.configure(self.cfg)
         theme.apply(STYLE)
+        self._apply_icons()
         self._theme_actions[theme.name].setChecked(True)
         self.layout_btn.setIcon(layout_icon(self.layout_kind))
         for kind, act in self._layout_actions.items():
@@ -2058,7 +2217,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _update_alert_button(self):
         n = sum(1 for a in self.cfg.get("alerts", []) if a.get("enabled"))
-        self.alert_act.setText(f"🔔{n}" if n else "🔔")
+        self.alert_act.setIcon(icons.icon("bell", badge=str(n) if n else ""))
         self.alert_act.setToolTip(f"Alertas: {n} activas (Ctrl+Alt+A)" if n else "Alertas (Ctrl+Alt+A)")
 
     def last_price(self):
@@ -2129,6 +2288,7 @@ class MainWindow(QtWidgets.QMainWindow):
                      "text": text.replace("\n", " · ")})
         del hist[:-200]
         self.bottom.set_alerts(hist)
+        self.bottom.alert_fired()
         self._last_fired_symbol = a["symbol"]
         if self.tray is not None:
             self.tray.showMessage(title, text, QtWidgets.QSystemTrayIcon.Information, 15000)

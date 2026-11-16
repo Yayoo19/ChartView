@@ -105,16 +105,21 @@ class IndicatorDef:
         return {p.name: p.default for p in self.params}
 
     def label(self, params: dict) -> str:
-        vals = []
+        """«RSI 14», «MACD 12», «MACD 8 21 5»: el primer parámetro numérico siempre y, después, solo
+        hasta el último que se cambió (los valores por omisión del final no dicen nada y confunden,
+        como el 0 de «RSI 14 0»). Las opciones de texto se escriben solo si se cambiaron."""
+        nums, opts = [], []
         for p in self.params:
-            v = params.get(p.name, p.default)
             if not p.in_label:
                 continue
+            v = params.get(p.name, p.default)
             if p.options is not None:
                 if v != p.default:
-                    vals.append(str(v))
+                    opts.append(str(v))
             else:
-                vals.append(format(v, "g") if isinstance(v, float) else str(v))
+                nums.append((format(v, "g") if isinstance(v, float) else str(v), v != p.default))
+        last = max((i for i, (_, changed) in enumerate(nums) if changed), default=0)
+        vals = [t for t, _ in nums[:last + 1]] + opts
         return f"{self.abbr} {' '.join(vals)}".strip()
 
 

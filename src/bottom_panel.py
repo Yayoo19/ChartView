@@ -23,14 +23,17 @@ class BottomPanel(QtWidgets.QWidget):
         self.cfg = cfg
         self.expanded = False
         self._symbol = ""
+        self._unseen = 0  # alertas disparadas que todavía no se ven en la pestaña
         self.bar = QtWidgets.QTabBar()
         self.bar.setExpanding(False)
         self.bar.setDrawBase(False)
-        theme.style(self.bar, 
-            "QTabBar::tab{background:transparent;color:#787b86;padding:5px 14px;border:none;}"
-            "QTabBar::tab:hover{color:#d1d4dc;}")
+        self.bar.setCursor(QtCore.Qt.PointingHandCursor)
         for name in TABS:
             self.bar.addTab(name)
+        self.bar.setTabToolTip(0, "Los símbolos de la lista activa, de mayor a menor cambio")
+        self.bar.setTabToolTip(1, "Las últimas alertas disparadas")
+        self.bar.setTabToolTip(2, "Notas del símbolo abierto")
+        self.bar.setTabToolTip(3, "Mapa de calor de la lista activa (Ctrl+M)")
         self.bar.tabBarClicked.connect(self._on_tab)
         self.stack = QtWidgets.QStackedWidget()
         self.stack.addWidget(self._build_movers())
@@ -77,6 +80,8 @@ class BottomPanel(QtWidgets.QWidget):
             return
         self.stack.setCurrentIndex(i)
         self._set_expanded(True)
+        if i == 1:
+            self._set_unseen(0)
 
     def _set_expanded(self, on: bool):
         self.expanded = on
@@ -85,12 +90,35 @@ class BottomPanel(QtWidgets.QWidget):
         self.toggled.emit(on)
 
     def _mark_tab(self):
-        selected = "#fefefe" if self.expanded else "#787b86"
-        line = "border-bottom:2px solid #2962ff;" if self.expanded else ""
-        theme.style(self.bar, 
-            "QTabBar::tab{background:transparent;color:#787b86;padding:5px 14px;border:none;}"
-            "QTabBar::tab:hover{color:#d1d4dc;}"
+        """Las pestañas se ven como pestañas: texto legible, fondo al pasar el mouse y, con el panel
+        abierto, la elegida subrayada. La flecha dice si un clic abre (▴) o pliega (▾) el panel."""
+        selected = "#fefefe" if self.expanded else "#b2b5be"
+        line = "border-bottom:2px solid #2962ff;" if self.expanded else "border-bottom:2px solid transparent;"
+        theme.style(self.bar,
+            "QTabBar{border-top:1px solid #2a2e39;}"
+            "QTabBar::tab{background:transparent;color:#9598a1;padding:5px 14px;margin:2px 1px 0 1px;"
+            "border:none;border-bottom:2px solid transparent;border-radius:3px;}"
+            "QTabBar::tab:hover{color:#d1d4dc;background:#2a2e39;}"
             f"QTabBar::tab:selected{{color:{selected};{line}}}")
+        for i, name in enumerate(TABS):
+            text = name
+            if i == 1 and self._unseen:
+                text += f"  ● {self._unseen}"
+            elif i == 2 and self.cfg.get("notes", {}).get(self._symbol):
+                text += "  ●"  # este símbolo tiene notas
+            if i == self.bar.currentIndex():
+                text += "  ▾" if self.expanded else "  ▴"
+            self.bar.setTabText(i, text)
+
+    def alert_fired(self):
+        """Una alerta nueva: se cuenta en la pestaña hasta que se abra."""
+        if self.expanded and self.stack.currentIndex() == 1:
+            return
+        self._set_unseen(self._unseen + 1)
+
+    def _set_unseen(self, n: int):
+        self._unseen = n
+        self._mark_tab()
 
     # ---------------------------------------------------------- movimientos
     def _build_movers(self):
@@ -150,6 +178,7 @@ class BottomPanel(QtWidgets.QWidget):
         self._symbol = ""  # poner el texto del otro símbolo no es una edición
         self.notes.setPlainText(self.cfg.get("notes", {}).get(symbol, ""))
         self._symbol = symbol
+        self._mark_tab()
 
     def _on_notes(self):
         if not self._symbol:
@@ -160,4 +189,6 @@ class BottomPanel(QtWidgets.QWidget):
             notes[self._symbol] = text
         else:
             notes.pop(self._symbol, None)
+        if bool(text.strip()) != ("●" in self.bar.tabText(2)):
+            self._mark_tab()
         self._save_notes.start()
