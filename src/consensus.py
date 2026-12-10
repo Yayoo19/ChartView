@@ -314,6 +314,47 @@ def _sens(value: str) -> str:
     return PANEL_SENSITIVITY if value == "Igual que el panel" else normalize_sensitivity(value)
 
 
+def _runs(x: np.ndarray) -> list[tuple[int, int, int]]:
+    """(valor, inicio, fin) de cada tramo de valores iguales consecutivos."""
+    b = np.flatnonzero(np.diff(x) != 0) + 1
+    st, en = np.concatenate([[0], b]), np.concatenate([b, [len(x)]])
+    return [(int(x[s]), int(s), int(e)) for s, e in zip(st, en)]
+
+
+def trend_legs(lvl: pd.Series) -> dict | None:
+    """Duración del lado actual del veredicto y cómo se compara con los tramos anteriores del símbolo.
+
+    Un tramo alcista dura hasta que el veredicto pasa a bajista (y al revés): una pausa en neutral no
+    lo corta, porque así se partiría una misma tendencia en pedazos. El primer tramo no se compara:
+    empezó antes de la historia cargada.
+    """
+    v = lvl.to_numpy(dtype=float)
+    ok = np.isfinite(v)
+    if not ok.any() or not ok[-1]:
+        return None
+    first = int(np.flatnonzero(~ok)[-1] + 1) if (~ok).any() else 0
+    side = np.sign(v[first:]).astype(int)
+    leg = side.copy()
+    for i in range(1, len(leg)):           # el neutral sigue el lado anterior
+        if leg[i] == 0:
+            leg[i] = leg[i - 1]
+    legs = _runs(leg)
+    cur_val, cur_s, cur_e = legs[-1]
+    out = {"side": int(side[-1]), "offset": first}
+    if side[-1] == 0:                       # neutral ahora: cuánto lleva y de dónde viene
+        n0 = _runs(side)[-1]
+        out.update(bars=n0[2] - n0[1], start=n0[1] + first, prev_side=cur_val or None,
+                   prev_bars=(n0[1] - cur_s) if cur_val else None)
+        return out
+    past = [e - s for val, s, e in legs[1:-1] if val == cur_val]
+    n = cur_e - cur_s
+    reached = [p for p in past if p >= n]
+    out.update(bars=n, start=cur_s + first, pauses=int((side[cur_s:cur_e] == 0).sum()),
+               past=len(past), longer_than=float(np.mean(np.array(past) < n)) if past else None,
+               reached=len(reached), more=float(np.median(np.array(reached) - n)) if reached else None)
+    return out
+
+
 def evaluate(df: pd.DataFrame, sensitivity: str = "Equilibrada") -> dict:
     """Lectura de la última vela: puntaje, veredicto con histéresis, avisos y el voto de cada indicador."""
     if df is None or len(df) < 30:
@@ -337,6 +378,9 @@ def evaluate(df: pd.DataFrame, sensitivity: str = "Equilibrada") -> dict:
     s = score.iloc[i]
     level = int(lvl.iloc[i]) if np.isfinite(lvl.iloc[i]) else None
     # cuántas velas lleva el aviso activo (para saber si es nuevo o ya viene de antes)
+    legs = trend_legs(lvl)
+    if legs:
+        legs["since"] = df.index[legs["start"]]
     w = int(warn.iloc[i])
     streak = 0
     while w and streak <= i and int(warn.iloc[i - streak]) == w:
@@ -349,6 +393,7 @@ def evaluate(df: pd.DataFrame, sensitivity: str = "Equilibrada") -> dict:
         "warning_text": warning_text(level, w) if w and level is not None else "",
         "warning_reasons": reasons[i],
         "warning_bars": streak,
+        "legs": legs,  # cuánto lleva la tendencia actual y cómo se compara con las anteriores
         "groups": {g: float(np.mean(vs) * 100) for g, vs in groups.items()},
         "items": items,
         "bull": sum(1 for it in items if it["vote"] == 1),
