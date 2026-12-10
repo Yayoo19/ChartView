@@ -81,7 +81,7 @@ class ConsensusPanel(QtWidgets.QScrollArea):
         self.results: dict = {}   # periodo -> dict de evaluate(), o str con el error, o None si carga
         self.tfs: list = []
         self.selected = None
-        self.sensitivity = "Media"
+        self.sensitivity = "Equilibrada"
         self.on_chart = lambda: True  # la ventana dice si la gráfica activa ya muestra el indicador
         self.set_message("Abre un símbolo para ver si los indicadores están alcistas o bajistas.")
 
@@ -187,7 +187,7 @@ class ConsensusPanel(QtWidgets.QScrollArea):
         lower = next((self.tfs[j] for j in range(k - 1, -1, -1)
                       if isinstance(self.results.get(self.tfs[j]), dict)
                       and self.results[self.tfs[j]]["level"] is not None), None)
-        if lower and level and self.sensitivity != "Baja":  # regla sin medir: fuera del modo más estricto
+        if lower and level and self.sensitivity in ("Alta", "Equilibrada"):  # regla sin medir: solo en las sensibles
             low_level = self.results[lower]["level"]
             if low_level and (low_level > 0) != (level > 0):
                 direction = 1 if low_level > 0 else -1
@@ -210,7 +210,8 @@ class ConsensusPanel(QtWidgets.QScrollArea):
         combo.addItems(SENSITIVITIES)
         combo.setCurrentText(self.sensitivity)
         combo.setToolTip("Alta: avisa casi todos los giros, con más falsas alarmas. "
-                         "Baja: pocos avisos y más certeros, pero se le escapan más giros.")
+                         "Estricta: pocos avisos y más certeros, pero se le escapan más giros. "
+                         "Equilibrada: el mejor balance entre los dos.")
         combo.currentTextChanged.connect(self.sensitivityChanged.emit)
         row.addWidget(lab)
         row.addWidget(combo)

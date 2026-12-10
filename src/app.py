@@ -1195,7 +1195,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.consensus = ConsensusPanel()
         self.consensus.refreshRequested.connect(lambda: self._refresh_consensus(force=True))
         self.consensus.showOnChartRequested.connect(self._show_consensus_on_chart)
-        sens = self.cfg.get("consensus_sensitivity", "Media")
+        sens = consensus.normalize_sensitivity(self.cfg.get("consensus_sensitivity", "Equilibrada"))
         consensus.PANEL_SENSITIVITY = self.consensus.sensitivity = sens
         self.consensus.sensitivityChanged.connect(self._set_consensus_sensitivity)
         self.consensus.on_chart = lambda: any(i["key"] == "consensus_warn" and not i.get("hidden")

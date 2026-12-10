@@ -231,16 +231,23 @@ def level_verdict(level) -> tuple[str, str]:
 # activos (8 volátiles: cripto y mineras; 8 estables) y se validaron en el 30 % restante y en 1 hora y
 # 1 semana, que no se usaron para elegir. Acierto = de los avisos, cuántos vieron cambiar el veredicto en
 # las 10 velas siguientes. Cobertura = de los cambios de veredicto, cuántos tuvieron aviso en las 10 previas.
-SENSITIVITIES = ["Alta", "Media", "Baja"]
+SENSITIVITIES = ["Alta", "Equilibrada", "Moderada", "Estricta"]
+OLD_SENSITIVITIES = {"Media": "Equilibrada", "Baja": "Estricta"}  # nombres de la versión anterior
+_PRICE = " Ninguna sensibilidad predice el precio mejor que el azar."
 SENSITIVITY_NOTES = {
-    "Alta": "Avisa casi todos los giros (cobertura ~85 %), pero ~1 de cada 3 avisos es falso (acierto ~68 %).",
-    "Media": "Equilibrio: acierto ~71–78 % y cobertura ~64 %.",
-    "Baja": "Pocos avisos y más certeros (acierto ~79–87 %), pero solo avisa ~3 de cada 10 giros. "
-            "En activos volátiles fue la única con algo de ventaja en el precio (+3 a +4 puntos sobre el azar).",
+    "Alta": "Avisa ~8 de cada 10 giros, pero ~1 de cada 3 avisos es falso (acierto ~67–71 %)." + _PRICE,
+    "Equilibrada": "Acierto ~71–77 % y avisa ~7 de cada 10 giros: el mejor balance entre los dos." + _PRICE,
+    "Moderada": "Acierto ~73–79 % y avisa ~5 de cada 10 giros." + _PRICE,
+    "Estricta": "Pocos avisos y más certeros (acierto ~77–83 %), pero solo avisa ~3 de cada 10 giros." + _PRICE,
 }
-NEAR = {"Alta": 20, "Media": 10}  # puntos del puntaje al límite donde cambia el veredicto
-FAST_BARS, FAST_MOVE = 5, 40       # sensibilidad baja: caída o subida fuerte del puntaje en 5 velas
-PANEL_SENSITIVITY = "Media"        # la ventana la cambia con el selector del panel de consenso
+NEAR = {"Alta": 20, "Equilibrada": 15, "Moderada": 0}  # puntos del puntaje al límite donde cambia el veredicto
+FAST_BARS, FAST_MOVE = 5, 40       # sensibilidad estricta: caída o subida fuerte del puntaje en 5 velas
+PANEL_SENSITIVITY = "Equilibrada"  # la ventana la cambia con el selector del panel de consenso
+
+
+def normalize_sensitivity(value: str) -> str:
+    value = OLD_SENSITIVITIES.get(value, value)
+    return value if value in SENSITIVITIES else "Equilibrada"
 
 
 def warning_text(level: int, direction: int) -> str:
@@ -259,18 +266,17 @@ def flip_threshold(level: int, direction: int, margin: float = MARGIN) -> float:
     return BOUNDS[level + 1] + margin if level < 0 else BOUNDS[1] + margin
 
 
-def warnings(score: pd.Series, lvl: pd.Series, momentum: pd.Series, sensitivity: str = "Media",
+def warnings(score: pd.Series, lvl: pd.Series, momentum: pd.Series, sensitivity: str = "Equilibrada",
              margin: float = MARGIN) -> tuple[pd.Series, list[list[str]]]:
     """Dirección del aviso en cada vela (+1 hacia arriba, -1 hacia abajo, 0 sin aviso) y sus motivos.
 
     Solo hay aviso cuando la señal va contra el veredicto (o el veredicto es neutral): que el momento
     siga a la tendencia no es noticia.
-    - Alta y Media: el momento ya no acompaña (en cero o en contra) **o** el puntaje está a menos de
-      20 (Alta) o 10 (Media) puntos del límite donde cambia el veredicto.
-    - Baja: el momento ya no acompaña **y** el puntaje se movió 40 puntos o más en 5 velas.
+    - Alta, Equilibrada y Moderada: el momento ya no acompaña (en cero o en contra) **o** el puntaje
+      está a menos de 20, 15 o 0 puntos del límite donde cambia el veredicto.
+    - Estricta: el momento ya no acompaña **y** el puntaje se movió 40 puntos o más en 5 velas.
     """
-    if sensitivity not in SENSITIVITIES:
-        sensitivity = "Media"
+    sensitivity = normalize_sensitivity(sensitivity)
     move = score - score.shift(FAST_BARS)
     s, lv, mo, mv = (x.to_numpy(dtype=float) for x in (score, lvl, momentum, move))
     direction = np.zeros(len(s))
@@ -286,7 +292,7 @@ def warnings(score: pd.Series, lvl: pd.Series, momentum: pd.Series, sensitivity:
             mom = np.isfinite(mo[i]) and mo[i] * d >= 0
             if mom:
                 why.append(f"el momento ya no acompaña ({mo[i]:+.0f})")
-            if sensitivity == "Baja":
+            if sensitivity == "Estricta":
                 fast = np.isfinite(mv[i]) and mv[i] * d >= FAST_MOVE
                 if not (mom and fast):
                     continue
@@ -305,10 +311,10 @@ def warnings(score: pd.Series, lvl: pd.Series, momentum: pd.Series, sensitivity:
 
 
 def _sens(value: str) -> str:
-    return PANEL_SENSITIVITY if value == "Igual que el panel" else value
+    return PANEL_SENSITIVITY if value == "Igual que el panel" else normalize_sensitivity(value)
 
 
-def evaluate(df: pd.DataFrame, sensitivity: str = "Media") -> dict:
+def evaluate(df: pd.DataFrame, sensitivity: str = "Equilibrada") -> dict:
     """Lectura de la última vela: puntaje, veredicto con histéresis, avisos y el voto de cada indicador."""
     if df is None or len(df) < 30:
         raise ValueError("Hay muy pocas velas para calcular el consenso.")
