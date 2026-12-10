@@ -62,7 +62,7 @@ class Out:
     text: str | None = None
     labels: list | None = None
     autoscale: bool = True
-    opts: dict | None = None  # ajustes de los tipos que dibuja la gráfica por su cuenta (vprofile)
+    opts: dict | None = None  # ajustes de los tipos que dibuja la gráfica por su cuenta (vprofile; dots: size y symbol)
 
     def __post_init__(self):
         self.y = _np(self.y)

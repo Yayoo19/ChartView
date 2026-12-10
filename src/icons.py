@@ -273,6 +273,14 @@ def _draw(name: str, p: QtGui.QPainter):
         p.drawLine(P(4, 20), P(20, 20))
         for x, top in ((7, 13), (12, 6), (17, 10)):
             p.drawRect(QtCore.QRectF(x - 1.6, top, 3.2, 20 - top))
+    elif name == "consensus":  # balanza: alcistas contra bajistas
+        p.drawLine(P(12, 4), P(12, 20))
+        p.drawLine(P(8, 20), P(16, 20))
+        p.drawLine(P(4, 7), P(20, 7))
+        for x in (4, 20):
+            p.drawLine(P(x, 7), P(x - 3, 14))
+            p.drawLine(P(x, 7), P(x + 3, 14))
+            p.drawArc(QtCore.QRectF(x - 3, 11, 6, 6), 180 * 16, 180 * 16)
     elif name == "bell":
         path = QtGui.QPainterPath(P(5, 17))
         path.cubicTo(P(7, 15), P(6.5, 11), P(7, 9))

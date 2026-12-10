@@ -957,8 +957,13 @@ class ChartWidget(pg.GraphicsLayoutWidget):
                     plot.addItem(t, ignoreBounds=True)
         elif out.kind == "dots":
             m = np.isfinite(y)
-            plot.addItem(pg.ScatterPlotItem(x=xs[m], y=y[m], size=4, pen=None, brush=pg.mkBrush(color)))
-            self._reg(plot, xs[m], y[m])
+            o = out.opts or {}  # «size», «symbol» (los de pyqtgraph) y «outline» para marcas más visibles
+            # borde del color del texto (blanco u oscuro según el tema) para que destaque sobre las velas
+            pen = pg.mkPen(theme.c("#ffffff"), width=1.2) if o.get("outline") else None
+            plot.addItem(pg.ScatterPlotItem(x=xs[m], y=y[m], size=o.get("size", 4), symbol=o.get("symbol", "o"),
+                                            pen=pen, brush=pg.mkBrush(color)))
+            if out.autoscale:
+                self._reg(plot, xs[m], y[m])
         elif out.kind == "hist":
             m = np.isfinite(y) & (y != 0)  # barras de altura cero: mismo problema de Qt que las velas
             up = out.mask if out.mask is not None else (y >= 0)

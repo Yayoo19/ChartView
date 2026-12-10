@@ -8,10 +8,11 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 from pyqtgraph.util.garbage_collector import GarbageCollector
 
-from . import alerts, config, data, icons, macro, theme
+from . import alerts, config, consensus, data, icons, macro, theme  # noqa: F401 - consensus registra su indicador
 from .alerts_ui import AlertsWindow
 from .analysis import AnalysisPanel
 from .bottom_panel import BottomPanel
+from .consensus_ui import ConsensusPanel, timeframes_for
 from .chart import CANDLE_TYPES, CHART_TYPES, DOWN, UP, fmt_change, fmt_price
 from .chart_types import PARAM_SPECS, TRANSFORMED, transform
 from .dialogs import (CandleColorsDialog, ChartTypeDialog, CompareDialog, IndicatorDialog, IndicatorEditDialog,
@@ -45,7 +46,8 @@ SHORTCUTS = [
     ("Ctrl+L", "Ir al buscador de símbolos"), ("Ctrl+F", "Búsqueda avanzada"), ("F5", "Actualizar datos"),
     ("Inicio", "Ver las últimas velas"), ("↑ ↓ en la lista", "Abrir el símbolo anterior o siguiente"),
     ("Supr en la lista", "Quitar el símbolo seleccionado"), ("Alt+L", "Escala logarítmica"), ("Ctrl+B", "Mostrar u ocultar listas"), ("Ctrl+D", "Mostrar u ocultar herramientas de dibujo"),
-    ("Ctrl+E", "Mostrar u ocultar el panel de análisis"), ("Ctrl+J", "Abrir o plegar el panel inferior"),
+    ("Ctrl+E", "Mostrar u ocultar el panel de análisis"), ("Ctrl+K", "Consenso técnico (alcista o bajista)"),
+    ("Ctrl+J", "Abrir o plegar el panel inferior"),
     ("Ctrl+I", "Indicadores"), ("Ctrl+Alt+A", "Alertas"), ("Ctrl+S", "Guardar imagen de la gráfica"),
     ("Alt+P", "Escala porcentual"), ("Alt+I", "Invertir la escala (gráfica de cabeza)"), ("Ctrl+Z", "Deshacer en los dibujos"), ("Ctrl+Y", "Rehacer en los dibujos"),
     ("Shift+clic", "Medir precio, % y velas"), ("Esc", "Volver al cursor (dibujo)"), ("F11", "Pantalla completa"),
@@ -195,6 +197,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_bottom()  # antes de las listas: se llena con sus precios
         self._build_watchlist()
         self._build_analysis_dock()
+        self._build_consensus_dock()
         self._build_rail()
         self._build_menu()
         self._build_shortcuts()
@@ -214,8 +217,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.restoreGeometry(QtCore.QByteArray.fromBase64(self.cfg["window_geometry"].encode()))
         if self.cfg.get("window_state"):
             self.restoreState(QtCore.QByteArray.fromBase64(self.cfg["window_state"].encode()), WINDOW_STATE_VERSION)
-        if self.watch_dock.isVisible() and self.analysis_dock.isVisible():
-            self.analysis_dock.hide()  # un panel a la vez
+        if self.watch_dock.isVisible():  # un panel a la vez
+            self.analysis_dock.hide()
+            self.consensus_dock.hide()
+        elif self.analysis_dock.isVisible():
+            self.consensus_dock.hide()
         self.bottom.set_state(int(self._bottom_start.get("tab", 0)), bool(self._bottom_start.get("open")))
         QtCore.QTimer.singleShot(0, self._load_all)
         QtCore.QTimer.singleShot(500, self.refresh_quotes)
@@ -716,6 +722,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v = mb.addMenu("&Ver")
         v.addAction(self.watch_dock.toggleViewAction())
         v.addAction(self.analysis_dock.toggleViewAction())
+        v.addAction(self.consensus_dock.toggleViewAction())
         v.addAction(self.drawbar_act)
         v.addMenu(self._layout_menu)
         v.addAction("Panel inferior", self.bottom.toggle, QtGui.QKeySequence("Ctrl+J"))
@@ -1137,7 +1144,7 @@ class MainWindow(QtWidgets.QMainWindow):
                            "QToolButton:hover{background:#2a2e39;}"
                            "QToolButton:checked{background:#2a2e39;border-left:2px solid #2962ff;}")
         self.addToolBar(QtCore.Qt.RightToolBarArea, rail)
-        for dock in (self.watch_dock, self.analysis_dock):
+        for dock in (self.watch_dock, self.analysis_dock, self.consensus_dock):
             act = dock.toggleViewAction()
             rail.addAction(act)
             act.toggled.connect(lambda on, d=dock: self._on_panel(d, on))
@@ -1146,7 +1153,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_panel(self, dock, on: bool):
         if on:
-            for other in (self.watch_dock, self.analysis_dock):
+            for other in (self.watch_dock, self.analysis_dock, self.consensus_dock):
                 if other is not dock:
                     other.hide()
 
@@ -1180,8 +1187,88 @@ class MainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "timer"):  # durante el arranque todavía no hay nada que guardar
             self._save()
 
+    def _build_consensus_dock(self):
+        """Panel derecho que dice si los 20 indicadores están alcistas o bajistas en cada periodo."""
+        dock = QtWidgets.QDockWidget("Consenso técnico", self)
+        dock.setObjectName("consensus_dock")
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetClosable)
+        self.consensus = ConsensusPanel()
+        self.consensus.refreshRequested.connect(lambda: self._refresh_consensus(force=True))
+        self.consensus.showOnChartRequested.connect(self._show_consensus_on_chart)
+        sens = self.cfg.get("consensus_sensitivity", "Media")
+        consensus.PANEL_SENSITIVITY = self.consensus.sensitivity = sens
+        self.consensus.sensitivityChanged.connect(self._set_consensus_sensitivity)
+        self.consensus.on_chart = lambda: any(i["key"] == "consensus_warn" and not i.get("hidden")
+                                              for i in self.indicators)
+        dock.setWidget(self.consensus)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        dock.hide()
+        self.consensus_dock = dock
+        self._cons_cache: dict = {}  # (símbolo, periodo, sensibilidad) -> (hora, resultado)
+        toggle = dock.toggleViewAction()
+        toggle.setText("Consenso técnico")
+        toggle.setIconText("⚖")
+        toggle.setToolTip("¿Alcista o bajista? Consenso de 20 indicadores en cada periodo (Ctrl+K)")
+        toggle.setShortcut(QtGui.QKeySequence("Ctrl+K"))
+        self.addAction(toggle)
+        dock.visibilityChanged.connect(lambda on: self._refresh_consensus() if on else None)
+
+    def _show_consensus_on_chart(self):
+        """Pone los avisos de giro sobre las velas de la gráfica activa (o los vuelve a mostrar si estaban ocultos)."""
+        hidden = next((i for i in self.indicators if i["key"] == "consensus_warn"), None)
+        if hidden:
+            hidden["hidden"] = False
+            self.redraw(keep_view=True)
+            self._save()
+        else:
+            self.add_indicator("consensus_warn")
+        self.consensus.render()
+
+    def _set_consensus_sensitivity(self, sens: str):
+        """Cambia la sensibilidad de los avisos en el panel y en los indicadores que siguen al panel."""
+        if sens == self.consensus.sensitivity:
+            return
+        consensus.PANEL_SENSITIVITY = self.consensus.sensitivity = sens
+        self.cfg["consensus_sensitivity"] = sens
+        self._save()
+        for p in self.panes:
+            if any(i["key"] in ("consensus", "consensus_warn") for i in p.indicators):
+                self.redraw(keep_view=True, pane=p)
+        QtCore.QTimer.singleShot(0, self._refresh_consensus)  # el combo que avisó se borra al rehacer el panel
+
+    def _refresh_consensus(self, force=False):
+        """Calcula el consenso del símbolo activo en varios periodos (caché de 5 minutos por periodo)."""
+        sym = self.symbol
+        if not sym or not self.consensus_dock.isVisible():
+            return
+        current = self.active.interval
+        tfs = timeframes_for(current)
+        sens = self.consensus.sensitivity
+        now = dt.datetime.now().timestamp()
+        if (not force and self.consensus.symbol == sym and self.consensus.tfs == tfs
+                and all(r is not None for r in self.consensus.results.values())
+                and all(now - self._cons_cache.get((sym, tf, sens), (0,))[0] < 300 for tf in tfs)):
+            self.consensus.render()  # la gráfica activa pudo cambiar: el botón de mostrarlo depende de ella
+            return  # ya está al día
+        self.consensus.start(sym, tfs, current)
+        for tf in tfs:
+            hit = self._cons_cache.get((sym, tf, sens))
+            if hit and not force and now - hit[0] < 300:
+                self.consensus.set_result(sym, tf, hit[1])
+                continue
+
+            def done(r, sym=sym, tf=tf):
+                self._cons_cache[(sym, tf, sens)] = (dt.datetime.now().timestamp(), r)
+                self.consensus.set_result(sym, tf, r)
+
+            def fail(err, sym=sym, tf=tf):
+                self.consensus.set_result(sym, tf, err)
+
+            run_task(_consensus_job, sym, tf, sens, on_done=done, on_fail=fail)
+
     def _refresh_analysis(self):
         """Carga los datos del símbolo abierto (solo si el panel está visible; caché de 1 hora)."""
+        self._refresh_consensus()
         sym = self.symbol
         self.bottom.set_symbol(sym)  # pasa cada vez que cambia el símbolo o la gráfica activa
         if not sym or not self.analysis_dock.isVisible():
@@ -2048,6 +2135,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.compare_btn.setIcon(icons.icon("compare"))
         self.watch_dock.toggleViewAction().setIcon(icons.icon("list"))
         self.analysis_dock.toggleViewAction().setIcon(icons.icon("analysis"))
+        self.consensus_dock.toggleViewAction().setIcon(icons.icon("consensus"))
         for target, name in self._draw_icons:
             target.setIcon(icons.icon(name, size=DRAW_ICON, on_color="#ffffff"))
         self._watch_refresh.setText("")
@@ -2073,6 +2161,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.analysis_dock.isVisible():
             self.analysis.symbol = None  # el panel se arma de nuevo con los colores del tema
             self._refresh_analysis()
+        if self.consensus_dock.isVisible() and self.consensus.tfs:
+            self.consensus.render()  # los colores salen del tema al armarlo
         self._save()
 
     def edit_candle_colors(self):
@@ -2353,6 +2443,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tray.hide()
         super().closeEvent(ev)
         QtWidgets.QApplication.quit()
+
+
+def _consensus_job(sym: str, tf: str, sensitivity: str) -> dict:
+    """En segundo plano: descarga las velas del periodo y calcula el consenso de la última."""
+    df, _meta, _used = data.load(sym, tf, data.INTERVALS[tf][3])
+    return consensus.evaluate(df, sensitivity)
 
 
 def app_icon() -> QtGui.QIcon:
