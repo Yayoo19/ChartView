@@ -10,7 +10,7 @@ from .consensus import SENSITIVITIES, SENSITIVITY_NOTES, level_verdict, verdict,
 MUTED = "#9598a1"
 WARN = "#ff9800"
 # periodos que se muestran siempre; el de la gráfica activa se agrega si no está
-TIMEFRAMES = ["1 hora", "4 horas", "1 día", "1 semana", "1 mes"]
+TIMEFRAMES = ["1 hora", "4 horas", "1 día", "1 semana", "2 semanas", "1 mes"]
 VOTE_TEXT = {1: ("▲ Alcista", UP), 0: ("● Neutral", "#787b86"), -1: ("▼ Bajista", DOWN), None: ("—", "#5d606b")}
 
 
